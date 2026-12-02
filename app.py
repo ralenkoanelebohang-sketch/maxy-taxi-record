@@ -786,8 +786,8 @@ def _pdf_letterhead_elements(styles=None):
     elements = []
     base = os.path.dirname(__file__)
     for name, w, h in (
-        ("letterhead_print.png", 186*mm, 42*mm),
-        ("letterhead_header.png", 186*mm, 42*mm),
+        ("letterhead_print.png", 186*mm, 46*mm),
+        ("letterhead_header.png", 186*mm, 46*mm),
         ("letterhead_clean.jpg", 186*mm, 40*mm),
         ("letterhead_banner.jpg", 186*mm, 38*mm),
     ):
@@ -811,30 +811,8 @@ def _pdf_letterhead_elements(styles=None):
 
 
 def _pdf_draw_watermark(canvas, doc=None):
-    """Large centred pin+car watermark — big, middle of A4, clearly visible."""
-    canvas.saveState()
-    base = os.path.dirname(os.path.abspath(__file__))
-    path = os.path.join(base, "watermark_taxi.png")
-    if not os.path.exists(path):
-        for name in ("logo_pin.png", "logo_clean.png"):
-            pth = os.path.join(base, name)
-            if os.path.exists(pth):
-                path = pth
-                break
-    page_w, page_h = A4
-    if path and os.path.exists(path):
-        try:
-            # Large centred pin covering middle of page
-            w, h = 155*mm, 200*mm
-            x = (page_w - w) / 2.0
-            y = (page_h - h) / 2.0
-            canvas.drawImage(
-                path, x, y, width=w, height=h,
-                mask="auto", preserveAspectRatio=True,
-            )
-        except Exception:
-            pass
-    canvas.restoreState()
+    """Watermark disabled."""
+    return
 
 
 def generate_invoice_pdf(invoice, client=None):
@@ -969,11 +947,10 @@ def generate_invoice_pdf(invoice, client=None):
         Paragraph(f"<b>M{total_amount:,.2f}</b>", ParagraphStyle('TotR', parent=right, fontSize=12)),
     ])
 
+    elements.extend(_pdf_banking_elements(styles))
     items_table = Table(items_data, colWidths=[100*mm, 25*mm, 55*mm])
     items_table.setStyle(_pdf_line_table_style())
     elements.append(items_table)
-    elements.append(Spacer(1, 6*mm))
-    elements.extend(_pdf_banking_elements(styles))
 
     def _draw_inv_footer(canvas, doc_):
         _pdf_draw_page_chrome(canvas, doc_, "Maxy Taxi - Maseru - Invoice")
@@ -1092,11 +1069,10 @@ def generate_quotation_pdf(quote, client=None):
         Paragraph(f"<b>M{total_amount:,.2f}</b>", ParagraphStyle('TotR', parent=right, fontSize=12)),
     ])
 
+    elements.extend(_pdf_banking_elements(styles))
     items_table = Table(items_data, colWidths=[100*mm, 25*mm, 55*mm])
     items_table.setStyle(_pdf_line_table_style())
     elements.append(items_table)
-    elements.append(Spacer(1, 6*mm))
-    elements.extend(_pdf_banking_elements(styles))
 
     if quote.get("notes"):
         elements.append(Paragraph("<b>Notes / Terms</b>", heading))
@@ -1137,53 +1113,57 @@ def _pdf_line_table_style():
         ("ALIGN", (2, 0), (2, 0), "RIGHT"),
         ("LINEBEFORE", (0, 0), (0, -2), 1.5, gold),
         ("LINEAFTER", (-1, 0), (-1, -2), 1.5, gold),
-        ("BOX", (1, -1), (-1, -1), 1.2, gold),
-        ("BACKGROUND", (1, -1), (-1, -1), colors.HexColor("#fff8e6")),
+        ("BOX", (0, -1), (-1, -1), 1.2, gold),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#fff8e6")),
+        ("SPAN", (0, -1), (1, -1)),
     ])
 
 
 def _pdf_banking_elements(styles=None):
-    """Compact banking card: 2x2 fields, single gold-side border."""
+    """Compact banking card: 2x2, gold side bars left AND right."""
     styles = styles or getSampleStyleSheet()
     gold = colors.HexColor("#f5a623")
     title = ParagraphStyle(
-        "BankTitle", parent=styles["Normal"], fontSize=10, leading=12,
+        "BankTitle", parent=styles["Normal"], fontSize=11, leading=13,
         textColor=colors.HexColor("#c47a00"), fontName="Helvetica-Bold",
     )
-    body = ParagraphStyle(
-        "BankBody", parent=styles["Normal"], fontSize=10, leading=13,
+    body_l = ParagraphStyle(
+        "BankBodyL", parent=styles["Normal"], fontSize=10, leading=13,
         textColor=colors.HexColor("#1a1a1a"),
+    )
+    body_r = ParagraphStyle(
+        "BankBodyR", parent=styles["Normal"], fontSize=10, leading=13,
+        textColor=colors.HexColor("#1a1a1a"), alignment=TA_RIGHT,
     )
     tin = BUSINESS_TIN or "200062844-2"
     reg = BUSINESS_REG if "BUSINESS_REG" in globals() else "2023/8663"
-    # 2 x 2 sequence
     grid = [
-        [Paragraph("<b>Bank name:</b> Postbank", body),
-         Paragraph("<b>Account no:</b> 1017866800015", body)],
-        [Paragraph("<b>Account name:</b> Maxy Taxi", body),
-         Paragraph("<b>Branch code:</b> 500100", body)],
-        [Paragraph(f"<b>TIN:</b> {tin}", body),
-         Paragraph(f"<b>Registration No:</b> {reg}", body)],
+        [Paragraph("<b>Bank name:</b> Postbank", body_l),
+         Paragraph("<b>Account no:</b> 1017866800015", body_r)],
+        [Paragraph("<b>Account name:</b> Maxy Taxi", body_l),
+         Paragraph("<b>Branch code:</b> 500100", body_r)],
+        [Paragraph(f"<b>TIN:</b> {tin}", body_l),
+         Paragraph(f"<b>Registration No:</b> {reg}", body_r)],
     ]
     box = Table(grid, colWidths=[90*mm, 90*mm])
     box.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),
         ("LINEBEFORE", (0, 0), (0, -1), 3.0, gold),
+        ("LINEAFTER", (-1, 0), (-1, -1), 3.0, gold),
         ("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#e8e0d0")),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
     ]))
     header = Paragraph("BANKING DETAILS", title)
     wrap = Table([[header], [box]], colWidths=[180*mm])
     wrap.setStyle(TableStyle([
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, 0), 0),
         ("BOTTOMPADDING", (0, 0), (-1, 0), 2),
-        ("TOPPADDING", (0, 1), (-1, 1), 0),
     ]))
     return [wrap, Spacer(1, 3*mm)]
 
@@ -1289,16 +1269,15 @@ def generate_receipt_pdf(receipt):
             Paragraph(str(r[2]), right),
         ])
     data.append([
-        "",
         Paragraph("<b>TOTAL RECEIVED</b>", bold),
+        Paragraph("", bold),
         Paragraph(f"<b>M {total:,.2f}</b>", bold_right),
     ])
 
+    elements.extend(_pdf_banking_elements(styles))
     tbl = Table(data, colWidths=[100*mm, 25*mm, 55*mm])
     tbl.setStyle(_pdf_line_table_style())
     elements.append(tbl)
-    elements.append(Spacer(1, 6*mm))
-    elements.extend(_pdf_banking_elements(styles))
 
     def _footer(canvas, doc_):
         _pdf_draw_page_chrome(canvas, doc_, "Maxy Taxi - Maseru - Official Receipt")
