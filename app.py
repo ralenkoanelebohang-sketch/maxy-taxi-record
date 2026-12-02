@@ -782,30 +782,57 @@ def create_pdf_buffer():
     return buffer
 
 def _pdf_letterhead_elements(styles=None):
-    """Official Maxi Taxi letterhead — print-clear, gold line only."""
+    """Official Maxy Taxi letterhead — crisp print, refined gold styling."""
+    from reportlab.platypus import KeepTogether
     elements = []
-    base = os.path.dirname(__file__)
+    base_dir = os.path.dirname(__file__)
+    styles = styles or getSampleStyleSheet()
+    placed = False
     for name, w, h in (
-        ("letterhead_print.png", 186*mm, 46*mm),
-        ("letterhead_header.png", 186*mm, 46*mm),
-        ("letterhead_clean.jpg", 186*mm, 40*mm),
-        ("letterhead_banner.jpg", 186*mm, 38*mm),
+        ("letterhead_print.png", 190*mm, 52*mm),
+        ("letterhead_header.png", 190*mm, 52*mm),
+        ("letterhead_clean.jpg", 190*mm, 48*mm),
+        ("letterhead_banner.jpg", 190*mm, 46*mm),
     ):
-        path = os.path.join(base, name)
+        path = os.path.join(base_dir, name)
         if os.path.exists(path):
             img = Image(path, width=w, height=h)
             img.hAlign = "CENTER"
             elements.append(img)
+            placed = True
             break
-    else:
-        styles = styles or getSampleStyleSheet()
+    if not placed:
+        # Text fallback styled like brand
+        brand = ParagraphStyle(
+            "LHBrand", parent=styles["Heading1"], fontSize=22,
+            textColor=colors.HexColor("#1a1a1a"), alignment=TA_CENTER,
+            spaceAfter=1*mm, fontName="Helvetica-Bold",
+        )
+        tag = ParagraphStyle(
+            "LHTag", parent=styles["Normal"], fontSize=11,
+            textColor=colors.HexColor("#666666"), alignment=TA_CENTER,
+            spaceAfter=2*mm,
+        )
+        elements.append(Paragraph("MAXY TAXI", brand))
+        elements.append(Paragraph("SAFE · QUICK · RELIABLE", tag))
+        contact = ParagraphStyle(
+            "LHContact", parent=styles["Normal"], fontSize=8,
+            textColor=colors.HexColor("#333333"), alignment=TA_CENTER, leading=11,
+        )
         elements.append(Paragraph(
-            "<b>MAXY TAXI</b>",
-            ParagraphStyle("LH", parent=styles["Heading1"], fontSize=14, alignment=TA_CENTER),
+            "+266 27333533 | 68335933  ·  WhatsApp +266 56432571<br/>"
+            "Puma House 12 United Nations road  ·  maxytaxicab@gmail.com",
+            contact,
         ))
+    # Double gold accent line (professional document style)
+    elements.append(Spacer(1, 2*mm))
     elements.append(HRFlowable(
-        width="100%", thickness=1.5, color=colors.HexColor("#f5a623"),
-        spaceBefore=2*mm, spaceAfter=4*mm,
+        width="100%", thickness=2.0, color=colors.HexColor("#f5a623"),
+        spaceBefore=0, spaceAfter=0.6*mm,
+    ))
+    elements.append(HRFlowable(
+        width="100%", thickness=0.6, color=colors.HexColor("#f5a623"),
+        spaceBefore=0, spaceAfter=4*mm,
     ))
     return elements
 
@@ -948,7 +975,7 @@ def generate_invoice_pdf(invoice, client=None):
     ])
 
     elements.extend(_pdf_banking_elements(styles))
-    items_table = Table(items_data, colWidths=[100*mm, 25*mm, 55*mm])
+    items_table = Table(items_data, colWidths=[95*mm, 35*mm, 50*mm])
     items_table.setStyle(_pdf_line_table_style())
     elements.append(items_table)
 
@@ -1070,7 +1097,7 @@ def generate_quotation_pdf(quote, client=None):
     ])
 
     elements.extend(_pdf_banking_elements(styles))
-    items_table = Table(items_data, colWidths=[100*mm, 25*mm, 55*mm])
+    items_table = Table(items_data, colWidths=[95*mm, 35*mm, 50*mm])
     items_table.setStyle(_pdf_line_table_style())
     elements.append(items_table)
 
@@ -1113,9 +1140,9 @@ def _pdf_line_table_style():
         ("ALIGN", (2, 0), (2, 0), "RIGHT"),
         ("LINEBEFORE", (0, 0), (0, -2), 1.5, gold),
         ("LINEAFTER", (-1, 0), (-1, -2), 1.5, gold),
-        ("BOX", (0, -1), (-1, -1), 1.2, gold),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#fff8e6")),
-        ("SPAN", (0, -1), (1, -1)),
+        # Compact total box — label + amount only (not full row width)
+        ("BOX", (1, -1), (2, -1), 1.2, gold),
+        ("BACKGROUND", (1, -1), (2, -1), colors.HexColor("#fff8e6")),
     ])
 
 
@@ -1269,13 +1296,13 @@ def generate_receipt_pdf(receipt):
             Paragraph(str(r[2]), right),
         ])
     data.append([
-        Paragraph("<b>TOTAL RECEIVED</b>", bold),
         Paragraph("", bold),
+        Paragraph("<b>TOTAL</b>", bold),
         Paragraph(f"<b>M {total:,.2f}</b>", bold_right),
     ])
 
     elements.extend(_pdf_banking_elements(styles))
-    tbl = Table(data, colWidths=[100*mm, 25*mm, 55*mm])
+    tbl = Table(data, colWidths=[95*mm, 35*mm, 50*mm])
     tbl.setStyle(_pdf_line_table_style())
     elements.append(tbl)
 
