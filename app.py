@@ -789,8 +789,8 @@ def _pdf_letterhead_elements(styles=None):
     styles = styles or getSampleStyleSheet()
     placed = False
     for name, w, h in (
-        ("letterhead_print.png", 190*mm, 52*mm),
-        ("letterhead_header.png", 190*mm, 52*mm),
+        ("letterhead_print.png", 190*mm, 56*mm),
+        ("letterhead_header.png", 190*mm, 56*mm),
         ("letterhead_clean.jpg", 190*mm, 48*mm),
         ("letterhead_banner.jpg", 190*mm, 46*mm),
     ):
@@ -804,19 +804,19 @@ def _pdf_letterhead_elements(styles=None):
     if not placed:
         # Text fallback styled like brand
         brand = ParagraphStyle(
-            "LHBrand", parent=styles["Heading1"], fontSize=22,
+            "LHBrand", parent=styles["Heading1"], fontSize=24,
             textColor=colors.HexColor("#1a1a1a"), alignment=TA_CENTER,
             spaceAfter=1*mm, fontName="Helvetica-Bold",
         )
         tag = ParagraphStyle(
-            "LHTag", parent=styles["Normal"], fontSize=11,
+            "LHTag", parent=styles["Normal"], fontSize=14,
             textColor=colors.HexColor("#666666"), alignment=TA_CENTER,
             spaceAfter=2*mm,
         )
         elements.append(Paragraph("MAXY TAXI", brand))
         elements.append(Paragraph("SAFE · QUICK · RELIABLE", tag))
         contact = ParagraphStyle(
-            "LHContact", parent=styles["Normal"], fontSize=8,
+            "LHContact", parent=styles["Normal"], fontSize=12,
             textColor=colors.HexColor("#333333"), alignment=TA_CENTER, leading=11,
         )
         elements.append(Paragraph(
@@ -861,14 +861,14 @@ def generate_invoice_pdf(invoice, client=None):
     heading = ParagraphStyle(
         'Heading', parent=styles['Heading2'], fontSize=10, spaceBefore=2*mm, spaceAfter=1*mm
     )
-    normal = ParagraphStyle('Normal', parent=styles['Normal'], fontSize=11, leading=14)
-    right = ParagraphStyle('Right', parent=styles['Normal'], fontSize=11, alignment=TA_RIGHT)
-    bold = ParagraphStyle('Bold', parent=styles['Normal'], fontSize=11, leading=14)
+    normal = ParagraphStyle('Normal', parent=styles['Normal'], fontSize=14, leading=18)
+    right = ParagraphStyle('Right', parent=styles['Normal'], fontSize=14, alignment=TA_RIGHT)
+    bold = ParagraphStyle('Bold', parent=styles['Normal'], fontSize=14, leading=18)
 
     elements.extend(_pdf_letterhead_elements(styles))
 
     elements.append(Paragraph("INVOICE", ParagraphStyle('InvTitle', parent=styles['Heading1'],
-                                                         fontSize=15, alignment=TA_CENTER, textColor=colors.HexColor("#1a1a1a"),
+                                                         fontSize=16, alignment=TA_CENTER, textColor=colors.HexColor("#1a1a1a"),
                                                          spaceAfter=2*mm)))
     elements.append(Spacer(1, 2*mm))
 
@@ -911,9 +911,7 @@ def generate_invoice_pdf(invoice, client=None):
     lines = [ln.strip() for ln in str(desc).split("\n") if ln.strip()]
     header_style = ParagraphStyle('TH', parent=bold, textColor=colors.HexColor("#1a1a1a"))
     items_data = [
-        [Paragraph("<b>DESCRIPTION</b>", header_style),
-         Paragraph("<b>QTY</b>", header_style),
-         Paragraph("<b>AMOUNT</b>", header_style)],
+        ["DESCRIPTION", "QTY", "AMOUNT"],
     ]
 
     parsed_total = 0.0
@@ -937,8 +935,8 @@ def generate_invoice_pdf(invoice, client=None):
             qty = "" if _is_blank(parts[1]) else parts[1]
             items_data.append([
                 Paragraph(parts[0], normal),
-                Paragraph(qty, normal),
-                Paragraph(f"M{amt:,.2f}", right),
+                str(qty),
+                _pdf_amt(amt),
             ])
         elif len(parts) == 2:
             if _is_blank(parts[1]):
@@ -951,31 +949,31 @@ def generate_invoice_pdf(invoice, client=None):
             parsed_total += amt
             items_data.append([
                 Paragraph(parts[0], normal),
-                Paragraph("", normal),
-                Paragraph(f"M{amt:,.2f}", right),
+                "",
+                _pdf_amt(amt),
             ])
         else:
             items_data.append([
                 Paragraph(ln, normal),
-                Paragraph("", normal),
-                Paragraph("", right),
+                "",
+                "",
             ])
 
     # Pad body to about 5 lines (no grid lines) — extra rows if user enters more
     body_rows = max(0, len(items_data) - 1)  # exclude header
     while body_rows < 5:
-        items_data.append([Paragraph("&nbsp;", normal), Paragraph("", normal), Paragraph("", right)])
+        items_data.append([Paragraph("&nbsp;", normal), "", ""])
         body_rows += 1
 
     total_amount = parsed_total if has_breakdown and parsed_total > 0 else amount
     items_data.append([
-        Paragraph("", normal),
+        "",
         Paragraph("<b>TOTAL</b>", bold),
-        Paragraph(f"<b>M{total_amount:,.2f}</b>", ParagraphStyle('TotR', parent=right, fontSize=12)),
+        _pdf_amt(total_amount),
     ])
 
     elements.extend(_pdf_banking_elements(styles))
-    items_table = Table(items_data, colWidths=[95*mm, 35*mm, 50*mm])
+    items_table = Table(items_data, colWidths=[108*mm, 24*mm, 48*mm])
     items_table.setStyle(_pdf_line_table_style())
     elements.append(items_table)
 
@@ -999,14 +997,14 @@ def generate_quotation_pdf(quote, client=None):
     subtitle = ParagraphStyle('Subtitle', parent=styles['Normal'], fontSize=8, alignment=TA_CENTER,
                               textColor=colors.HexColor("#555555"), spaceAfter=1*mm)
     heading = ParagraphStyle('Heading', parent=styles['Heading2'], fontSize=10, spaceBefore=2*mm, spaceAfter=1*mm)
-    normal = ParagraphStyle('Normal', parent=styles['Normal'], fontSize=11, leading=14)
-    right = ParagraphStyle('Right', parent=styles['Normal'], fontSize=11, alignment=TA_RIGHT)
-    bold = ParagraphStyle('Bold', parent=styles['Normal'], fontSize=11, leading=14)
+    normal = ParagraphStyle('Normal', parent=styles['Normal'], fontSize=14, leading=18)
+    right = ParagraphStyle('Right', parent=styles['Normal'], fontSize=14, alignment=TA_RIGHT)
+    bold = ParagraphStyle('Bold', parent=styles['Normal'], fontSize=14, leading=18)
 
     elements.extend(_pdf_letterhead_elements(styles))
 
     elements.append(Paragraph("QUOTATION", ParagraphStyle('QTitle', parent=styles['Heading1'],
-                                                           fontSize=15, alignment=TA_CENTER, textColor=colors.HexColor("#1a1a1a"),
+                                                           fontSize=16, alignment=TA_CENTER, textColor=colors.HexColor("#1a1a1a"),
                                                            spaceAfter=2*mm)))
     elements.append(Spacer(1, 2*mm))
 
@@ -1042,9 +1040,7 @@ def generate_quotation_pdf(quote, client=None):
     lines = [ln.strip() for ln in str(desc).split("\n") if ln.strip()]
     header_style = ParagraphStyle('QTH', parent=bold, textColor=colors.HexColor("#1a1a1a"))
     items_data = [
-        [Paragraph("<b>DESCRIPTION</b>", header_style),
-         Paragraph("<b>QTY</b>", header_style),
-         Paragraph("<b>AMOUNT</b>", header_style)],
+        ["DESCRIPTION", "QTY", "AMOUNT"],
     ]
     parsed_total = 0.0
     has_breakdown = False
@@ -1064,8 +1060,8 @@ def generate_quotation_pdf(quote, client=None):
             qty = "" if _is_blank(parts[1]) else parts[1]
             items_data.append([
                 Paragraph(parts[0], normal),
-                Paragraph(qty, normal),
-                Paragraph(f"M{amt:,.2f}", right),
+                str(qty),
+                _pdf_amt(amt),
             ])
         elif len(parts) == 2:
             if _is_blank(parts[1]):
@@ -1078,26 +1074,26 @@ def generate_quotation_pdf(quote, client=None):
             parsed_total += amt
             items_data.append([
                 Paragraph(parts[0], normal),
-                Paragraph("", normal),
-                Paragraph(f"M{amt:,.2f}", right),
+                "",
+                _pdf_amt(amt),
             ])
         else:
-            items_data.append([Paragraph(ln, normal), Paragraph("", normal), Paragraph("", right)])
+            items_data.append([Paragraph(ln, normal), "", ""])
 
     body_rows = max(0, len(items_data) - 1)
     while body_rows < 5:
-        items_data.append([Paragraph("&nbsp;", normal), Paragraph("", normal), Paragraph("", right)])
+        items_data.append([Paragraph("&nbsp;", normal), "", ""])
         body_rows += 1
 
     total_amount = parsed_total if has_breakdown and parsed_total > 0 else amount
     items_data.append([
-        Paragraph("", normal),
+        "",
         Paragraph("<b>TOTAL</b>", bold),
-        Paragraph(f"<b>M{total_amount:,.2f}</b>", ParagraphStyle('TotR', parent=right, fontSize=12)),
+        _pdf_amt(total_amount),
     ])
 
     elements.extend(_pdf_banking_elements(styles))
-    items_table = Table(items_data, colWidths=[95*mm, 35*mm, 50*mm])
+    items_table = Table(items_data, colWidths=[108*mm, 24*mm, 48*mm])
     items_table.setStyle(_pdf_line_table_style())
     elements.append(items_table)
 
@@ -1114,36 +1110,45 @@ def generate_quotation_pdf(quote, client=None):
 
 
 def _pdf_line_table_style():
-    """Professional table: larger fonts, fixed columns, gold sides, compact total."""
+    """Fixed 3-col table: amount column width locked, always flush right."""
     gold = colors.HexColor("#f5a623")
     return TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), gold),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#1a1a1a")),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
-        ("FONTSIZE", (0, 0), (-1, 0), 11),
-        ("FONTSIZE", (0, 1), (-1, -1), 11),
+        ("FONTSIZE", (0, 0), (-1, -1), 14),
+        ("ALIGN", (0, 0), (0, -1), "LEFT"),
         ("ALIGN", (1, 0), (1, -1), "CENTER"),
         ("ALIGN", (2, 0), (2, -1), "RIGHT"),
         ("BACKGROUND", (0, 1), (-1, -2), colors.white),
-        ("BACKGROUND", (1, -1), (-1, -1), colors.HexColor("#fff8e6")),
+        ("BACKGROUND", (1, -1), (2, -1), colors.HexColor("#fff8e6")),
         ("LINEABOVE", (0, -1), (-1, -1), 1.0, gold),
-        ("FONTNAME", (1, -1), (-1, -1), "Helvetica-Bold"),
+        ("FONTNAME", (1, -1), (2, -1), "Helvetica-Bold"),
         ("TOPPADDING", (0, 0), (-1, 0), 10),
         ("BOTTOMPADDING", (0, 0), (-1, 0), 10),
-        ("TOPPADDING", (0, 1), (-1, -1), 9),
-        ("BOTTOMPADDING", (0, 1), (-1, -1), 9),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 1), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 1), (-1, -1), 8),
+        ("LEFTPADDING", (0, 0), (0, -1), 6),
+        ("RIGHTPADDING", (0, 0), (0, -1), 4),
+        ("LEFTPADDING", (1, 0), (1, -1), 2),
+        ("RIGHTPADDING", (1, 0), (1, -1), 2),
+        ("LEFTPADDING", (2, 0), (2, -1), 2),
+        ("RIGHTPADDING", (2, 0), (2, -1), 8),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        # Lock amount column — prevent header shift on large numbers
-        ("ALIGN", (2, 0), (2, 0), "RIGHT"),
         ("LINEBEFORE", (0, 0), (0, -2), 1.5, gold),
-        ("LINEAFTER", (-1, 0), (-1, -2), 1.5, gold),
-        # Compact total box — label + amount only (not full row width)
+        ("LINEAFTER", (2, 0), (2, -2), 1.5, gold),
         ("BOX", (1, -1), (2, -1), 1.2, gold),
-        ("BACKGROUND", (1, -1), (2, -1), colors.HexColor("#fff8e6")),
     ])
+
+def _pdf_amt(v):
+    """Plain string amount — fixed format so column never shifts."""
+    try:
+        n = float(v)
+    except Exception:
+        n = 0.0
+    # Always same pattern; table ALIGN RIGHT pins to edge
+    return f"M{n:,.2f}"
 
 
 def _pdf_banking_elements(styles=None):
@@ -1151,15 +1156,15 @@ def _pdf_banking_elements(styles=None):
     styles = styles or getSampleStyleSheet()
     gold = colors.HexColor("#f5a623")
     title = ParagraphStyle(
-        "BankTitle", parent=styles["Normal"], fontSize=11, leading=13,
+        "BankTitle", parent=styles["Normal"], fontSize=14, leading=17,
         textColor=colors.HexColor("#c47a00"), fontName="Helvetica-Bold",
     )
     body_l = ParagraphStyle(
-        "BankBodyL", parent=styles["Normal"], fontSize=10, leading=13,
+        "BankBodyL", parent=styles["Normal"], fontSize=14, leading=17,
         textColor=colors.HexColor("#1a1a1a"),
     )
     body_r = ParagraphStyle(
-        "BankBodyR", parent=styles["Normal"], fontSize=10, leading=13,
+        "BankBodyR", parent=styles["Normal"], fontSize=14, leading=17,
         textColor=colors.HexColor("#1a1a1a"), alignment=TA_RIGHT,
     )
     tin = BUSINESS_TIN or "200062844-2"
@@ -1223,10 +1228,10 @@ def generate_receipt_pdf(receipt):
     styles = getSampleStyleSheet()
     elements = []
 
-    normal = ParagraphStyle("Normal", parent=styles["Normal"], fontSize=11, leading=14)
-    right = ParagraphStyle("Right", parent=styles["Normal"], fontSize=11, alignment=TA_RIGHT)
-    bold = ParagraphStyle("Bold", parent=styles["Normal"], fontSize=11, leading=14)
-    bold_right = ParagraphStyle("BoldRight", parent=styles["Normal"], fontSize=11, leading=14, alignment=TA_RIGHT)
+    normal = ParagraphStyle("Normal", parent=styles["Normal"], fontSize=14, leading=18)
+    right = ParagraphStyle("Right", parent=styles["Normal"], fontSize=14, alignment=TA_RIGHT)
+    bold = ParagraphStyle("Bold", parent=styles["Normal"], fontSize=14, leading=18)
+    bold_right = ParagraphStyle("BoldRight", parent=styles["Normal"], fontSize=14, leading=18, alignment=TA_RIGHT)
 
     elements.extend(_pdf_letterhead_elements(styles))
     elements.append(Paragraph(
@@ -1237,8 +1242,8 @@ def generate_receipt_pdf(receipt):
     elements.append(Spacer(1, 2*mm))
 
     gold = colors.HexColor("#f5a623")
-    left_style = ParagraphStyle("MetaL", parent=normal, fontSize=11, leading=14)
-    right_style = ParagraphStyle("MetaR", parent=normal, fontSize=11, leading=14, alignment=TA_RIGHT)
+    left_style = ParagraphStyle("MetaL", parent=normal, fontSize=14, leading=18)
+    right_style = ParagraphStyle("MetaR", parent=normal, fontSize=14, leading=18, alignment=TA_RIGHT)
     meta = [
         [Paragraph(f"<b>Receipt No:</b> {receipt.get('receipt_number', '')}", left_style),
          Paragraph(f"<b>Date:</b> {receipt.get('receipt_date', '')}", right_style)],
@@ -1276,33 +1281,33 @@ def generate_receipt_pdf(receipt):
                     amt_f = float(str(amt).replace(",", "").replace("M", "").strip() or 0)
                 except Exception:
                     amt_f = 0.0
-                lines.append([desc, qty, f"M {amt_f:,.2f}"])
+                lines.append([desc, qty, _pdf_amt(amt_f)])
             else:
                 lines.append([line, "", ""])
     if not lines:
-        lines.append([raw or "Transport services", "1", f"M {total:,.2f}"])
+        lines.append([raw or "Transport services", "1", _pdf_amt(total)])
     while len(lines) < 5:
         lines.append(["", "", ""])
 
     data = [[
-        Paragraph("<b>DESCRIPTION</b>", bold),
-        Paragraph("<b>QTY</b>", bold),
-        Paragraph("<b>AMOUNT</b>", bold_right),
+        "DESCRIPTION",
+        "QTY",
+        "AMOUNT",
     ]]
     for r in lines:
         data.append([
             Paragraph(str(r[0]) if r[0] else "&nbsp;", normal),
-            Paragraph(str(r[1]), normal),
-            Paragraph(str(r[2]), right),
+            str(r[1]) if r[1] else "",
+            str(r[2]) if r[2] else "",
         ])
     data.append([
-        Paragraph("", bold),
-        Paragraph("<b>TOTAL</b>", bold),
-        Paragraph(f"<b>M {total:,.2f}</b>", bold_right),
+        "",
+        "TOTAL",
+        _pdf_amt(total),
     ])
 
     elements.extend(_pdf_banking_elements(styles))
-    tbl = Table(data, colWidths=[95*mm, 35*mm, 50*mm])
+    tbl = Table(data, colWidths=[108*mm, 24*mm, 48*mm])
     tbl.setStyle(_pdf_line_table_style())
     elements.append(tbl)
 
