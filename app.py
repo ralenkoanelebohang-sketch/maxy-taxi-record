@@ -1406,29 +1406,200 @@ def format_amount(x):
 def vehicle_options():
     return {f"{v['name']} ({v['plate']})": v for v in VEHICLES}
 
-# Financial Year: June 2026 – May 2027
-FY_MONTHS = [
-    (2026, 6, "June 2026"),
-    (2026, 7, "July 2026"),
-    (2026, 8, "August 2026"),
-    (2026, 9, "September 2026"),
-    (2026, 10, "October 2026"),
-    (2026, 11, "November 2026"),
-    (2026, 12, "December 2026"),
-    (2027, 1, "January 2027"),
-    (2027, 2, "February 2027"),
-    (2027, 3, "March 2027"),
-    (2027, 4, "April 2027"),
-    (2027, 5, "May 2027"),
-]
+# ========== FINANCIAL YEAR (June – May, rolls forward automatically) ==========
+def _natural_fy_start(d=None):
+    """FY starts in June. e.g. 15 Jul 2026 -> 2026; 3 Mar 2027 -> 2026; 1 Jun 2027 -> 2027."""
+    from datetime import date as _date
+    d = d or _date.today()
+    return d.year if d.month >= 6 else d.year - 1
+
+def build_fy_months(start_year):
+    """12 months: June start_year … May start_year+1."""
+    months = []
+    names = ["January","February","March","April","May","June",
+             "July","August","September","October","November","December"]
+    for m in range(6, 13):
+        months.append((start_year, m, f"{names[m-1]} {start_year}"))
+    for m in range(1, 6):
+        months.append((start_year + 1, m, f"{names[m-1]} {start_year + 1}"))
+    return months
+
+def get_active_fy_start():
+    """Active FY start year from meta, defaulting to natural current FY (min 2026)."""
+    try:
+        v = get_meta("active_fy_start")
+        if v is not None and str(v).strip().isdigit():
+            return max(2026, int(v))
+    except Exception:
+        pass
+    return max(2026, _natural_fy_start())
+
+def fy_label_range(start_year=None):
+    s = start_year if start_year is not None else get_active_fy_start()
+    return f"{s}–{s+1}"
+
+def get_fy_months():
+    """Current active FY month list."""
+    return build_fy_months(get_active_fy_start())
+
+# Module-level list rebuilt each run from active FY
+FY_MONTHS = build_fy_months(max(2026, _natural_fy_start()))
+
+def refresh_fy_months():
+    """Refresh global FY_MONTHS from active meta (call after advance/restore)."""
+    global FY_MONTHS
+    FY_MONTHS = build_fy_months(get_active_fy_start())
+    return FY_MONTHS
 
 def get_fy_label(dt):
-    """Return FY month label for a datetime"""
-    y, m = dt.year, dt.month
-    for fy_y, fy_m, label in FY_MONTHS:
+    """Return FY month label for a datetime within active FY (or any built FY)."""
+    if dt is None or (hasattr(dt, "year") is False):
+        return None
+    try:
+        y, m = int(dt.year), int(dt.month)
+    except Exception:
+        return None
+    # Prefer active FY
+    for fy_y, fy_m, label in get_fy_months():
         if y == fy_y and m == fy_m:
             return label
-    return None
+    # Fallback any year June–May style label
+    names = ["January","February","March","April","May","June",
+             "July","August","September","October","November","December"]
+    return f"{names[m-1]} {y}"
+
+def _archive_table_json(table):
+    """Dump table to list of dicts."""
+    try:
+        df = query_df(f"SELECT * FROM {table}")
+        if df is None or df.empty:
+            return []
+        # dates to str
+        for col in df.columns:
+            if str(df[col].dtype).startswith("datetime"):
+                df[col] = df[col].astype(str)
+        return df.fillna("").to_dict(orient="records")
+    except Exception:
+        return []
+
+def archive_current_fy_and_clear(start_year=None, clear=True):
+    """Save current operational data under fy key, optionally clear live tables."""
+    import json
+    start_year = start_year if start_year is not None else get_active_fy_start()
+    fy_key = f"{start_year}-{start_year+1}"
+    tables = [
+        "daily_records", "monthly_expenses", "incidents", "parts_workshop",
+        "quotations", "invoices", "receipts", "client_pay_status_m",
+    ]
+    payload = {}
+    for tb in tables:
+        payload[tb] = _archive_table_json(tb)
+    # ensure archive table
+    try:
+        execute(
+            """CREATE TABLE IF NOT EXISTS fy_archives (
+                fy_key TEXT PRIMARY KEY,
+                saved_at TEXT,
+                payload TEXT
+            )"""
+        )
+    except Exception:
+        pass
+    from datetime import datetime as _dt
+    blob = json.dumps(payload, default=str)
+    existing = query_df("SELECT fy_key FROM fy_archives WHERE fy_key = ?", (fy_key,))
+    if existing is not None and not existing.empty:
+        execute("UPDATE fy_archives SET saved_at = ?, payload = ? WHERE fy_key = ?",
+                (_dt.utcnow().isoformat(), blob, fy_key))
+    else:
+        execute("INSERT INTO fy_archives (fy_key, saved_at, payload) VALUES (?, ?, ?)",
+                (fy_key, _dt.utcnow().isoformat(), blob))
+    if clear:
+        for tb in tables:
+            try:
+                execute(f"DELETE FROM {tb}")
+            except Exception:
+                pass
+        try:
+            prepare_records_df.clear()
+        except Exception:
+            pass
+    return fy_key
+
+def list_fy_archives():
+    try:
+        execute(
+            """CREATE TABLE IF NOT EXISTS fy_archives (
+                fy_key TEXT PRIMARY KEY,
+                saved_at TEXT,
+                payload TEXT
+            )"""
+        )
+        df = query_df("SELECT fy_key, saved_at FROM fy_archives ORDER BY fy_key DESC")
+        if df is None or df.empty:
+            return []
+        return df.to_dict(orient="records")
+    except Exception:
+        return []
+
+def restore_fy_archive(fy_key, merge=False):
+    """Load archived year into live tables. merge=False replaces current live data."""
+    import json
+    df = query_df("SELECT payload FROM fy_archives WHERE fy_key = ?", (fy_key,))
+    if df is None or df.empty:
+        return False, "Archive not found"
+    payload = json.loads(df.iloc[0]["payload"])
+    if not merge:
+        for tb in payload.keys():
+            try:
+                execute(f"DELETE FROM {tb}")
+            except Exception:
+                pass
+    # Best-effort restore: insert rows (columns must match)
+    for tb, rows in payload.items():
+        if not rows:
+            continue
+        for row in rows:
+            cols = [c for c in row.keys()]
+            placeholders = ",".join(["?"] * len(cols))
+            colsql = ",".join(cols)
+            vals = [row[c] if row[c] != "" else None for c in cols]
+            try:
+                execute(f"INSERT INTO {tb} ({colsql}) VALUES ({placeholders})", tuple(vals))
+            except Exception:
+                pass
+    try:
+        prepare_records_df.clear()
+    except Exception:
+        pass
+    # Set active FY from key
+    try:
+        start = int(str(fy_key).split("-")[0])
+        set_meta("active_fy_start", str(start))
+        refresh_fy_months()
+    except Exception:
+        pass
+    return True, "Restored"
+
+def ensure_fy_rollover():
+    """If calendar has moved past active FY end (after May of end year), auto-archive & advance."""
+    active = get_active_fy_start()
+    natural = _natural_fy_start()
+    if natural > active:
+        # Auto archive each skipped year and advance
+        for y in range(active, natural):
+            archive_current_fy_and_clear(start_year=y, clear=True)
+            set_meta("active_fy_start", str(y + 1))
+        refresh_fy_months()
+        return True
+    # Ensure meta exists
+    try:
+        if get_meta("active_fy_start") is None:
+            set_meta("active_fy_start", str(max(2026, natural)))
+    except Exception:
+        pass
+    refresh_fy_months()
+    return False
 
 def total_credits_row(row):
     return (float(row.get('credit_alliance') or 0) +
@@ -1501,7 +1672,7 @@ def page_dashboard():
                 break
     with col_t:
         st.header("Dashboard")
-        st.caption("Financial Year 2026 – 2027 (June to May) · Sole trader")
+        st.caption(f"Financial Year {fy_label_range()} (June to May) · Sole trader")
 
     # Backup reminder (red)
     last_bak = _get_meta("last_backup_date", "")
@@ -1878,7 +2049,7 @@ def page_daily_entry():
 
 def page_records():
     st.header("All Daily Records")
-    st.caption("Financial Year 2026 – 2027 (June to May)")
+    st.caption(f"Financial Year {fy_label_range()} (June to May)")
 
     df = prepare_records_df()
     if df.empty:
@@ -2091,7 +2262,7 @@ def page_records():
 
 def page_vehicles():
     st.header("Fleet")
-    st.caption("Financial Year 2026 – 2027 (June to May)")
+    st.caption(f"Financial Year {fy_label_range()} (June to May)")
 
     df = prepare_records_df()
     month_options = [label for _, _, label in FY_MONTHS]
@@ -2131,7 +2302,7 @@ def page_vehicles():
 
 def page_clients():
     st.header("Clients")
-    st.caption("Financial Year 2026 – 2027 (June to May)")
+    st.caption(f"Financial Year {fy_label_range()} (June to May)")
 
     # Credits for selected month
 
@@ -3342,7 +3513,7 @@ def page_weekly_summary():
             st.caption("No daily records for this month.")
 
     with tab_all:
-        st.caption("Full financial year 2026–2027")
+        st.caption(f"Full financial year {fy_label_range()}")
         t = _period_expense_breakdown(df if not df.empty else pd.DataFrame(), month_label="All")
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Total cash", money(t["cash"]))
@@ -3972,8 +4143,97 @@ def page_documents():
         page_receipts()
 
 
+
+def page_settings():
+    """Logout, financial year control, archive & password-protected wipe."""
+    st.header("Settings")
+    active = get_active_fy_start()
+    st.markdown(f"**Active financial year:** June {active} – May {active+1}")
+    st.caption("Fleet Summary → All uses only this June–May range.")
+
+    st.subheader("Account")
+    if st.button("Log out", use_container_width=True):
+        st.session_state.authenticated = False
+        st.rerun()
+
+    st.divider()
+    st.subheader("Financial year")
+    st.write(
+        "When a new year begins (after May), the app can archive the old year and open "
+        "June–May of the next year. Previous years stay stored and can be restored."
+    )
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("Archive current year & start next FY", type="primary", use_container_width=True):
+            key = archive_current_fy_and_clear(start_year=active, clear=True)
+            set_meta("active_fy_start", str(active + 1))
+            refresh_fy_months()
+            global FY_MONTHS
+            FY_MONTHS = get_fy_months()
+            st.success(f"Archived {key}. Now working in FY {active+1}–{active+2}.")
+            st.rerun()
+    with col2:
+        if st.button("Archive only (keep data on screen)", use_container_width=True):
+            key = archive_current_fy_and_clear(start_year=active, clear=False)
+            st.success(f"Snapshot saved as {key}. Live data unchanged.")
+
+    archives = list_fy_archives()
+    st.markdown("#### Stored financial years")
+    if not archives:
+        st.info("No archived years yet.")
+    else:
+        for row in archives:
+            c1, c2 = st.columns([3, 2])
+            with c1:
+                st.write(f"**FY {row['fy_key']}** — saved {row.get('saved_at', '')[:19]}")
+            with c2:
+                if st.button("Restore this year", key=f"restore_{row['fy_key']}", use_container_width=True):
+                    # Archive current live data first
+                    archive_current_fy_and_clear(start_year=get_active_fy_start(), clear=True)
+                    ok, msg = restore_fy_archive(row["fy_key"], merge=False)
+                    if ok:
+                        st.success(f"Restored FY {row['fy_key']}.")
+                        st.rerun()
+                    else:
+                        st.error(msg)
+
+    st.divider()
+    st.subheader("Delete all live data")
+    st.warning(
+        "This clears **current** daily records, expenses, documents status, etc. "
+        "Archived years are kept. Requires your app password."
+    )
+    pw = st.text_input("Enter password to confirm delete", type="password", key="wipe_pw")
+    if st.button("Delete all live data", type="primary"):
+        if pw == APP_PASSWORD:
+            # Snapshot first
+            try:
+                archive_current_fy_and_clear(start_year=get_active_fy_start(), clear=True)
+            except Exception:
+                for tb in ["daily_records", "monthly_expenses", "incidents", "parts_workshop",
+                           "quotations", "invoices", "receipts", "client_pay_status_m"]:
+                    try:
+                        execute(f"DELETE FROM {tb}")
+                    except Exception:
+                        pass
+            try:
+                prepare_records_df.clear()
+            except Exception:
+                pass
+            st.success("Live data cleared. Archives were updated first.")
+            st.rerun()
+        else:
+            st.error("Incorrect password.")
+
+
 def main():
     init_db()
+    try:
+        ensure_fy_rollover()
+    except Exception:
+        refresh_fy_months()
+    global FY_MONTHS
+    FY_MONTHS = get_fy_months()
 
     # Professional Sidebar - logo icon only + yellow borders
     st.sidebar.markdown("""
@@ -4018,6 +4278,7 @@ def main():
         "Monthly Expenses": page_monthly_expenses,
         "Documents": page_documents,
         "Backup / Export": page_export,
+        "Settings": page_settings,
     }
 
     menu_labels = {k: k for k in pages.keys()}
@@ -4034,7 +4295,11 @@ def main():
     </div>
     """, unsafe_allow_html=True)
 
-    st.sidebar.markdown("<p style='text-align:center; color:#666; font-size:11px; margin-top:12px;'>5× Honda Fit + Alphard</p>", unsafe_allow_html=True)
+    st.sidebar.markdown("<p style='text-align:center; color:#666; font-size:11px; margin-top:12px;'>9 vehicles · Fleet ops</p>", unsafe_allow_html=True)
+    st.sidebar.caption(f"FY {fy_label_range()} (Jun–May)")
+    if st.sidebar.button("Log out", use_container_width=True):
+        st.session_state.authenticated = False
+        st.rerun()
 
     pages[choice]()
 
