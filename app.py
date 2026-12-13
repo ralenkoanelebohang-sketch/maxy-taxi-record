@@ -300,10 +300,10 @@ def check_password():
         st.markdown('<div class="xmas-hat">🎅</div>', unsafe_allow_html=True)
 
         base = os.path.dirname(__file__)
-        for name in ("logo_3d.png", "logo_3d_pin.png", "logo_on_black.jpg", "logo_clean.png", "logo_icon.jpg"):
+        for name in ("logo_pin_official.png", "logo_sidebar.png", "logo_clean.png", "logo_icon.jpg", "logo_on_black.jpg"):
             path = os.path.join(base, name)
             if os.path.exists(path):
-                st.image(path, use_container_width=True)
+                st.image(path, width=160)
                 break
 
         st.markdown("""
@@ -1583,6 +1583,11 @@ def restore_fy_archive(fy_key, merge=False):
 
 def ensure_fy_rollover():
     """If calendar has moved past active FY end (after May of end year), auto-archive & advance."""
+    # Run at most once per browser session to avoid heavy DB work on every click
+    if st.session_state.get("_fy_rollover_checked"):
+        refresh_fy_months()
+        return False
+    st.session_state["_fy_rollover_checked"] = True
     active = get_active_fy_start()
     natural = _natural_fy_start()
     if natural > active:
@@ -1608,13 +1613,16 @@ def total_credits_row(row):
             float(row.get('credit_waleslink') or 0) +
             float(row.get('credit_lnlvip') or 0))
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False)
 def prepare_records_df():
     """Cached processed daily records — avoid re-parse every widget click."""
     df = load_all_records()
     if df is None or df.empty:
         return pd.DataFrame()
     df = df.copy()
+    # Cap extreme size to protect mobile browsers
+    if len(df) > 8000:
+        df = df.sort_values("record_date", ascending=False).head(8000)
     df['record_date'] = pd.to_datetime(df['record_date'], errors='coerce')
     df['fy_month'] = df['record_date'].apply(get_fy_label)
     # Vectorized credits sum when columns exist
@@ -4242,10 +4250,11 @@ def main():
 
     base = os.path.dirname(__file__)
     shown = False
-    for name in ("logo_3d.png", "logo_3d_pin.png", "logo_on_black.jpg", "logo_transparent.png", "logo_clean.png"):
+    # Small logos only — large 3D images crash mobile Chrome (Aw Snap)
+    for name in ("logo_pin_official.png", "logo_sidebar.png", "logo_clean.png", "logo_icon.jpg", "logo_pin.png"):
         path = os.path.join(base, name)
         if os.path.exists(path):
-            st.sidebar.image(path, use_container_width=True)
+            st.sidebar.image(path, width=120)
             shown = True
             break
     if not shown:
